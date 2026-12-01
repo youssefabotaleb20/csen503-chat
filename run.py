@@ -20,7 +20,7 @@ def lan_ip() -> str:
 
 if __name__ == "__main__":
     print(f"Open on the phones (same Wi-Fi): http://{lan_ip()}:{PORT}")
-    print(f"Metrics: http://localhost:{PORT}/metrics")
+    print(f"Dashboard: http://localhost:{PORT}/dashboard.html")
     # 0.0.0.0 = listen on every network interface, so phones on the Wi-Fi can reach us.
     # Every 20 s the server pings each WebSocket; a phone that does not answer within
     # 20 s (screen locked, Wi-Fi lost) is closed, and main.py's finally-block cleans it up.
