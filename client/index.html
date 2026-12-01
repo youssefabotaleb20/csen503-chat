@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CSEN503 Chat</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <strong>CSEN503 Chat</strong>
+    <span id="status" class="off">offline</span>
+  </header>
+  <!-- TODO (UI owner): a list of conversations (public room + one per user) so each chat log is separate. -->
+  <main id="log"></main>
+  <form id="composer">
+    <input id="to" placeholder="to (all)" value="all" />
+    <input id="text" placeholder="Message" autocomplete="off" />
+    <button>Send</button>
+  </form>
+  <script src="app.js"></script>
+</body>
+</html>
