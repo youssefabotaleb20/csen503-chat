@@ -7,7 +7,8 @@ import time
 
 started_at = time.time()
 m = {"active_connections": 0, "total_connections": 0, "messages_in": 0,
-     "messages_out": 0, "bytes_in": 0, "bytes_out": 0, "errors": 0}
+     "messages_out": 0, "bytes_in": 0, "bytes_out": 0, "errors": 0,
+     "duplicates_dropped": 0, "ws_messages": 0, "sse_messages": 0}
 _last = {"t": time.time(), "in": 0, "out": 0, "rate_in": 0.0, "rate_out": 0.0}
 
 
