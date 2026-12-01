@@ -15,8 +15,9 @@ import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 
 from . import hub, metrics
 from .hub import db
@@ -43,6 +44,32 @@ async def send(ws: WebSocket, frame: dict) -> None:
 @app.get("/metrics")
 def get_metrics():
     return {**metrics.snapshot(), "online_users": hub.online_users(), "devices": hub.device_count()}
+
+
+class NewGroup(BaseModel):
+    name: str            # e.g. "study"; messages to it use to = "group:study"
+    members: list[str]   # usernames; the creator should include themselves
+
+
+@app.post("/api/groups")
+def create_group(g: NewGroup):
+    """Feature 2 (group chat): create a group. hub.deliver then fans out
+    every "group:<name>" message to these members only."""
+    members = sorted({m.strip() for m in g.members if m.strip()})
+    if len(members) < 2:
+        raise HTTPException(400, "a group needs at least 2 members")
+    try:
+        db.create_group(g.name.strip(), members)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"name": g.name.strip(), "to": f"group:{g.name.strip()}", "members": members}
+
+
+@app.get("/api/groups")
+def list_groups(user: str):
+    """Groups `user` belongs to, with their members (for the chat list in the UI)."""
+    return [{"name": n, "to": f"group:{n}", "members": sorted(db.group_members(n))}
+            for n in db.groups_of(user)]
 
 
 @app.websocket("/ws")
