@@ -14,15 +14,19 @@ python run.py                      # prints http://<laptop-ip>:3000, open it on 
 python scripts/fake_clients.py 10  # test: 10 fake clients, checks everyone receives every message
 ```
 
-Live server metrics: `http://localhost:3000/metrics`
+Live server dashboard: `http://localhost:3000/dashboard.html` (raw JSON at `/metrics`)
+Scalability metric: `python scripts/fake_clients.py --scale --save`
 
 ## Folder structure
 
 | Path | What it is | Owner |
 |---|---|---|
 | `run.py` | starts the server, prints the LAN address | Member A |
-| `server/main.py` | FastAPI app: WebSocket endpoint, connection manager, fan-out | Member A |
+| `server/main.py` | FastAPI app: WebSocket endpoint, group API | Member A |
+| `server/hub.py` | who is online, delivery to every receiver on any protocol | Member A |
+| `server/store_memory.py` | temporary in-memory store (same functions as `db.py`) | Member A |
 | `server/metrics.py` | live statistics (connections, rates, bytes) | Member A |
+| `client/dashboard.html` | live server dashboard | Member A |
 | `server/protocols/custom.py` | Protocol A: our custom JSON protocol over WebSocket | Member B |
 | `server/protocols/http_sse.py` | Protocol B: HTTP POST to send + Server-Sent Events to receive (to do) | Member C |
 | `server/db.py` | accounts + message storage in SQLite (to do) | Member D |
@@ -35,10 +39,19 @@ Live server metrics: `http://localhost:3000/metrics`
 Fill each section with bullet points only, near the deadline.
 
 ### 1. Network and link layer
-- TODO: Wi-Fi setup, how the phones find the server (laptop LAN IP, port 3000, bind 0.0.0.0).
+- Laptop (server) and all phones join one Wi-Fi network (a phone hotspot if the venue Wi-Fi blocks device-to-device traffic).
+- Link layer: Wi-Fi (802.11); each device gets a private IPv4 address from the access point's DHCP.
+- The server binds to `0.0.0.0:3000` (all interfaces), and `run.py` prints the laptop's LAN IP for the phones to open.
+- Phones need no install: they load the client page over HTTP from the same address.
 
 ### 2. Transport layer
-- TODO: TCP via WebSocket; multiple simultaneous connections; graceful close; reconnect.
+- Everything runs over TCP: HTTP for the page and API, and one long-lived WebSocket (`/ws`) per open device.
+- Many simultaneous clients: FastAPI/uvicorn handles each connection as its own async task.
+- `server/hub.py` maps each username to a set of send functions, so one user can be online on several devices, and both protocols share one delivery path.
+- Bi-directional: each client sends frames up the socket, and the hub pushes frames down every receiver's socket.
+- Graceful close: on disconnect or any error, only that device is unregistered; every send is wrapped so one dead socket can't stop delivery to others.
+- Dead phones (locked screen, lost Wi-Fi): the server pings each socket every 20 s and closes it after 20 s without a reply.
+- Monitoring: `/metrics` (JSON) and `/dashboard.html` (refreshes every second) show active connections, online users, msgs/s, bytes/s, per-protocol counts, duplicates dropped and errors.
 
 ### 3. Application layer protocols
 - Protocol A (custom): TODO, see `docs/protocol-spec.md`.
