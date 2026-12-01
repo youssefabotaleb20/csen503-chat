@@ -7,35 +7,33 @@ Layers (for the report and the oral defense):
     the server is reachable on the laptop's LAN IP (printed at startup).
   - Transport: TCP, via HTTP (the page) and WebSocket (/ws, a long-lived TCP connection).
   - Application: Protocol A in protocols/custom.py. Protocol B is still TODO.
+
+All delivery goes through hub.py, so this file only translates between
+WebSocket frames and the hub.
 """
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
-from . import metrics
+from . import hub, metrics
+from .hub import db
 from .protocols import custom as proto
 
 app = FastAPI(title="CSEN503 Chat")
 
-clients: dict[str, WebSocket] = {}  # username -> socket. TODO: one user on several devices
-history: list[dict] = []            # in-memory log for catch-up. TODO: move to a database
-
 
 async def send(ws: WebSocket, frame: dict) -> None:
+    """Encode and send one frame, counting it. Raises if the socket is dead."""
     data = proto.encode(frame)
-    try:
-        await ws.send_text(data)
-    except Exception:  # socket already closed: the close handler cleans up
-        metrics.m["errors"] += 1
-        return
+    await ws.send_text(data)
     metrics.m["messages_out"] += 1
     metrics.m["bytes_out"] += len(data.encode())
 
 
 @app.get("/metrics")
 def get_metrics():
-    return metrics.snapshot()
+    return {**metrics.snapshot(), "online_users": hub.online_users(), "devices": hub.device_count()}
 
 
 @app.websocket("/ws")
@@ -44,11 +42,17 @@ async def chat(ws: WebSocket):
     metrics.m["active_connections"] += 1
     metrics.m["total_connections"] += 1
     user = None
+
+    async def push(msg: dict) -> None:
+        """This device's send function, registered with the hub."""
+        await send(ws, {**msg, "type": "msg"})
+
     print(f"[+] connection from {ws.client.host}")
     try:
         while True:
             raw = await ws.receive_text()
             metrics.m["messages_in"] += 1
+            metrics.m["ws_messages"] += 1
             metrics.m["bytes_in"] += len(raw.encode())
             try:
                 f = proto.decode(raw)
@@ -58,34 +62,33 @@ async def chat(ws: WebSocket):
                 continue
 
             if f["type"] == "hello":
+                if user:  # a second hello on the same socket: re-register cleanly
+                    hub.unregister(user, push)
                 user = str(f.get("from") or "").strip()[:20] or f"guest{metrics.m['total_connections']}"
-                clients[user] = ws
-                # Catch-up: send everything this user is allowed to see.
-                mine = [h for h in history if h["to"] in ("all", user) or h["from"] == user]
-                await send(ws, {"type": "history", "body": mine})
+                hub.register(user, push)
+                # Catch-up: everything this user may see. TODO (Member B): use f["last_seq"].
+                await send(ws, {"type": "history", "body": db.messages_after(0, user),
+                                "groups": db.groups_of(user)})
                 continue
             if user is None:
                 await send(ws, {"type": "error", "body": "say hello first"})
                 continue
 
             if f["type"] == "msg":
-                msg = {"type": "msg", "id": f["id"], "from": user, "to": f.get("to") or "all",
+                msg = {"id": f["id"], "from": user, "to": f.get("to") or "all",
                        "ts": f.get("ts"), "body": f["body"]}
-                history.append(msg)
-                await send(ws, {"type": "ack", "id": f["id"]})
-                # Fan out: public room to everyone, private message to the receiver only.
-                for name, sock in list(clients.items()):
-                    if name != user and msg["to"] in ("all", name):
-                        await send(sock, msg)
+                seq = await hub.deliver(msg)
+                # ACK even for a duplicate, so the sender stops resending.
+                await send(ws, {"type": "ack", "id": f["id"], "seq": seq})
     except WebSocketDisconnect:
         pass
     finally:
-        # Graceful close: remove only this client; everyone else keeps going.
+        # Graceful close: remove only this device; everyone else keeps going.
         metrics.m["active_connections"] -= 1
-        if user and clients.get(user) is ws:
-            del clients[user]
+        if user:
+            hub.unregister(user, push)
         print(f"[-] {user or 'unnamed'} disconnected")
 
 
-# Serve the phone web app. Mounted last so /ws and /metrics win.
+# Serve the phone web app. Mounted last so /ws, /metrics and /api win.
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "client", html=True), name="client")
