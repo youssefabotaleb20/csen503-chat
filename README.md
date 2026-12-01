@@ -59,7 +59,7 @@ Fill each section with bullet points only, near the deadline.
 ### 6. Team
 | Member | Responsibility |
 |---|---|
-| A | Server, transport, metrics |
+| A (Youssef) | Server, transport, metrics, group chat |
 | B | Protocol A and reliability |
 | C | Protocol B (HTTP + SSE) |
 | D | UI, accounts, database |
