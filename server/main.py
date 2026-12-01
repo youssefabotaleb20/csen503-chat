@@ -11,6 +11,8 @@ Layers (for the report and the oral defense):
 All delivery goes through hub.py, so this file only translates between
 WebSocket frames and the hub.
 """
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -20,7 +22,14 @@ from . import hub, metrics
 from .hub import db
 from .protocols import custom as proto
 
-app = FastAPI(title="CSEN503 Chat")
+@asynccontextmanager
+async def lifespan(_app):
+    task = asyncio.create_task(metrics.rate_loop())  # start the per-second rate counter
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="CSEN503 Chat", lifespan=lifespan)
 
 
 async def send(ws: WebSocket, frame: dict) -> None:

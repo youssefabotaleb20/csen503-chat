@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Server Dashboard</title>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; background: #f4f5f7; color: #1d2433; }
+    header { padding: 12px 16px; background: #1f3a5f; color: #fff; display: flex; justify-content: space-between; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; padding: 16px; }
+    .card { background: #fff; border-radius: 10px; padding: 12px; }
+    .card b { display: block; font-size: 28px; margin-top: 4px; }
+    .card small { color: #5b6475; }
+    #users { padding: 0 16px 16px; }
+    .pill { display: inline-block; background: #d7e7ff; border-radius: 12px; padding: 3px 10px; margin: 3px; }
+    #err { color: #b23b3b; }
+  </style>
+</head>
+<body>
+  <header><strong>Server Dashboard</strong><span id="err"></span><span id="up"></span></header>
+  <main id="cards"></main>
+  <section id="users"><small>Online users</small><div id="list"></div></section>
+  <script>
+    // Each card: [label, function that picks the value out of /metrics]
+    const CARDS = [
+      ['Active connections', (m) => m.active_connections],
+      ['Online users', (m) => m.online_users.length],
+      ['Devices', (m) => m.devices],
+      ['Messages in / s', (m) => m.msgs_per_sec_in],
+      ['Messages out / s', (m) => m.msgs_per_sec_out],
+      ['Bytes in / s', (m) => m.bytes_per_sec_in],
+      ['Bytes out / s', (m) => m.bytes_per_sec_out],
+      ['Total messages in', (m) => m.messages_in],
+      ['Protocol A (WebSocket) msgs', (m) => m.ws_messages],
+      ['Protocol B (HTTP/SSE) msgs', (m) => m.sse_messages],
+      ['Duplicates dropped', (m) => m.duplicates_dropped],
+      ['Errors', (m) => m.errors],
+      ['Total connections', (m) => m.total_connections],
+    ];
+    const cards = document.getElementById('cards');
+    cards.innerHTML = CARDS.map(([l]) => `<div class="card"><small>${l}</small><b>–</b></div>`).join('');
+    const values = cards.querySelectorAll('b');
+
+    async function refresh() {
+      try {
+        const m = await (await fetch('/metrics')).json();
+        CARDS.forEach(([, pick], i) => (values[i].textContent = pick(m)));
+        document.getElementById('list').innerHTML =
+          m.online_users.map((u) => `<span class="pill"></span>`).join('') || '<small>nobody</small>';
+        document.querySelectorAll('#list .pill').forEach((el, i) => (el.textContent = m.online_users[i]));
+        document.getElementById('up').textContent = `up ${m.uptime_sec}s`;
+        document.getElementById('err').textContent = '';
+      } catch {
+        document.getElementById('err').textContent = 'server unreachable';
+      }
+    }
+    refresh();
+    setInterval(refresh, 1000); // poll once a second
+  </script>
+</body>
+</html>
