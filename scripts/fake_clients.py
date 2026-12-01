@@ -25,7 +25,7 @@ async def client(i: int, n: int, ready: asyncio.Barrier, received: list[int]) ->
         try:
             while True:
                 f = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
-                if f["type"] == "msg":
+                if f["type"] == "msg" and f["from"] != f"bot{i}":  # skip the echo of our own message
                     received[i] += 1
         except asyncio.TimeoutError:
             pass
