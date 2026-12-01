@@ -14,6 +14,7 @@ WebSocket frames and the hub.
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import time_ns
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
@@ -78,44 +79,71 @@ async def chat(ws: WebSocket):
     metrics.m["active_connections"] += 1
     metrics.m["total_connections"] += 1
     user = None
+    sent_seq = 0
+    stream_lock = asyncio.Lock()
+    store_id = getattr(db, "STORE_ID", "sqlite")
 
     async def push(msg: dict) -> None:
-        """This device's send function, registered with the hub."""
-        await send(ws, {**msg, "type": "msg"})
+        nonlocal sent_seq
+        async with stream_lock:
+            if msg["seq"] <= sent_seq:
+                return
+            # Hub calls can overlap. Read in storage order before advancing the
+            # cursor so a later notification cannot skip an earlier message.
+            for stored in db.messages_after(sent_seq, user):
+                await send(ws, {**stored, "type": "msg"})
+                sent_seq = stored["seq"]
 
     print(f"[+] connection from {ws.client.host}")
     try:
         while True:
-            raw = await ws.receive_text()
+            event = await ws.receive()
+            if event["type"] == "websocket.disconnect":
+                break
+            raw = event.get("text")
             metrics.m["messages_in"] += 1
             metrics.m["ws_messages"] += 1
-            metrics.m["bytes_in"] += len(raw.encode())
+            metrics.m["bytes_in"] += len(raw.encode() if raw is not None else event["bytes"])
             try:
-                f = proto.decode(raw)
-            except proto.ProtocolError as e:
-                metrics.m["errors"] += 1
-                await send(ws, {"type": "error", "body": str(e)})
-                continue
+                frame = proto.decode(raw)
+                if frame["type"] == "hello":
+                    if user is not None:
+                        raise proto.ProtocolError("already_identified", "Use one hello per connection.")
 
-            if f["type"] == "hello":
-                if user:  # a second hello on the same socket: re-register cleanly
-                    hub.unregister(user, push)
-                user = str(f.get("from") or "").strip()[:20] or f"guest{metrics.m['total_connections']}"
-                hub.register(user, push)
-                # Catch-up: everything this user may see. TODO (Member B): use f["last_seq"].
-                await send(ws, {"type": "history", "body": db.messages_after(0, user),
-                                "groups": db.groups_of(user)})
-                continue
-            if user is None:
-                await send(ws, {"type": "error", "body": "say hello first"})
-                continue
+                    token_lookup = getattr(db, "user_from_token", None)
+                    if token_lookup is None:
+                        if "token" in frame:
+                            raise proto.ProtocolError("invalid_token", "Token login is unavailable.")
+                        name = frame.get("from", "").strip()[:20]
+                        name = name or f"guest{metrics.m['total_connections']}"
+                    else:
+                        token = frame.get("token")
+                        name = token_lookup(token) if token else None
+                        if not name:
+                            raise proto.ProtocolError("invalid_token", "Sign in with a valid session.")
 
-            if f["type"] == "msg":
-                msg = {"id": f["id"], "from": user, "to": f.get("to") or "all",
-                       "ts": f.get("ts"), "body": f["body"]}
+                    last_seq = frame.get("last_seq", 0)
+                    reset = frame.get("store_id", store_id) != store_id
+                    async with stream_lock:
+                        user = name
+                        sent_seq = 0 if reset else last_seq
+                        hub.register(user, push)
+                        history = db.messages_after(sent_seq, user)
+                        await send(ws, {"type": "history", "body": history,
+                                        "groups": db.groups_of(user), "store_id": store_id})
+                        if history:
+                            sent_seq = history[-1]["seq"]
+                    continue
+
+                if user is None:
+                    raise proto.ProtocolError("hello_required", "Send hello first.", frame["id"])
+                msg = {"id": frame["id"], "from": user, "to": frame["to"],
+                       "ts": time_ns() // 1_000_000, "body": frame["body"]}
                 seq = await hub.deliver(msg)
-                # ACK even for a duplicate, so the sender stops resending.
-                await send(ws, {"type": "ack", "id": f["id"], "seq": seq})
+                await send(ws, {"type": "ack", "id": frame["id"], "seq": seq})
+            except proto.ProtocolError as exc:
+                metrics.m["errors"] += 1
+                await send(ws, exc.frame)
     except WebSocketDisconnect:
         pass
     except Exception as e:  # anything unexpected only closes THIS client

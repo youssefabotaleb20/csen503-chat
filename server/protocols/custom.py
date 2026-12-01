@@ -1,44 +1,67 @@
-"""
-Protocol A: our custom application-layer protocol over WebSocket.
+"""Protocol A's JSON framing and validation. See docs/protocol-spec.md."""
 
-Every frame is one JSON object (one WebSocket message = one frame, so
-WebSocket already does the framing for us). Fields:
-    v     protocol version (always 1 for now)
-    type  "hello" | "msg" | "ack" | "history" | "error"
-    id    unique message id chosen by the SENDER (used to detect duplicates)
-    from  sender username
-    to    receiver username, or "all" for the public room
-    ts    sender timestamp in ms (used to measure latency)
-    body  the text (or a list of messages for "history")
-
-TODO (Protocol A owner): write the full spec in docs/protocol-spec.md,
-add server sequence numbers + ACK/resend so nothing is lost or duplicated.
-"""
 import json
 
 VERSION = 1
 TYPES = {"hello", "msg", "ack", "history", "error"}
+MAX_BODY_LENGTH = 1000
 
 
 class ProtocolError(Exception):
-    """Raised when a frame breaks the protocol rules."""
+    def __init__(self, code: str, body: str, message_id: str | None = None):
+        super().__init__(body)
+        self.frame = {"type": "error", "code": code, "body": body}
+        if message_id:
+            self.frame["id"] = message_id
 
 
 def encode(frame: dict) -> str:
     """Turn a frame dict into the text sent on the wire."""
-    return json.dumps({"v": VERSION, **frame})
+    return json.dumps({**frame, "v": VERSION})
 
 
-def decode(raw: str) -> dict:
-    """Parse and validate one incoming frame, or raise ProtocolError."""
+def decode(raw: str | None) -> dict:
+    """Validate a client-to-server text frame."""
+    if raw is None:
+        raise ProtocolError("invalid_frame", "Send a WebSocket text message.")
     try:
-        f = json.loads(raw)
-    except json.JSONDecodeError:
-        raise ProtocolError("not valid JSON")
-    if not isinstance(f, dict) or f.get("v") != VERSION:
-        raise ProtocolError("unsupported version")
-    if f.get("type") not in TYPES:
-        raise ProtocolError(f"unknown type {f.get('type')!r}")
-    if f["type"] == "msg" and not (isinstance(f.get("id"), str) and isinstance(f.get("body"), str)):
-        raise ProtocolError("msg needs string id and body")
-    return f
+        frame = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise ProtocolError("invalid_json", "Send a valid JSON object.") from exc
+
+    if not isinstance(frame, dict):
+        raise ProtocolError("invalid_fields", "Frame must be a JSON object.")
+    if type(frame.get("v")) is not int or frame["v"] != VERSION:
+        raise ProtocolError("unsupported_version", "Protocol version must be 1.")
+
+    kind = frame.get("type")
+    if not isinstance(kind, str) or kind not in TYPES:
+        raise ProtocolError("unknown_type", "Unknown frame type.")
+    if kind == "hello":
+        last_seq = frame.get("last_seq", 0)
+        if type(last_seq) is not int or not 0 <= last_seq <= 2**53 - 1:
+            raise ProtocolError("invalid_fields", "last_seq must be a nonnegative safe integer.")
+        if any(key in frame and not isinstance(frame[key], str)
+               for key in ("store_id", "token", "from")):
+            raise ProtocolError("invalid_fields", "store_id, token and from must be strings.")
+        return frame
+    if kind != "msg":
+        raise ProtocolError("invalid_direction", "Clients may only send hello and msg.")
+
+    message_id = frame.get("id")
+    if not isinstance(message_id, str) or not message_id.strip():
+        raise ProtocolError("invalid_fields", "id must be a nonempty string.")
+    destination = frame.get("to")
+    if not isinstance(destination, str) or not destination.strip() or destination == "group:":
+        raise ProtocolError("invalid_fields", "to must name a recipient.", message_id)
+    body = frame.get("body")
+    if not isinstance(body, str):
+        raise ProtocolError("invalid_fields", "body must be a string.", message_id)
+    if len(body) > MAX_BODY_LENGTH:
+        raise ProtocolError("body_too_long", "body exceeds 1,000 characters.", message_id)
+    try:
+        for value in (message_id, destination, body):
+            value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ProtocolError("invalid_fields", "Text must contain valid Unicode.", message_id) from exc
+    return frame

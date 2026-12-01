@@ -10,6 +10,9 @@ Everything here is lost when the server restarts. That is fine for now,
 and later it gives us the "database off" side of D's comparison metric.
 """
 import itertools
+from uuid import uuid4
+
+STORE_ID = str(uuid4())
 
 _messages: list[dict] = []           # every stored message, in seq order
 _ids: set[str] = set()               # sender ids already stored -> duplicate check

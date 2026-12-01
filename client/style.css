@@ -10,3 +10,5 @@ header { display: flex; justify-content: space-between; padding: 12px 16px; back
 #composer { display: flex; gap: 6px; padding: 8px; background: #fff; }
 #to { width: 25%; } #text { flex: 1; }
 input, button { font-size: 16px; padding: 8px; }
+.msg[data-delivery="Pending"] { opacity: 0.65; }
+.msg small:empty { display: none; }
