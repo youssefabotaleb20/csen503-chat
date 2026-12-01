@@ -54,9 +54,9 @@ Fill each section with bullet points only, near the deadline.
 - Monitoring: `/metrics` (JSON) and `/dashboard.html` (refreshes every second) show active connections, online users, msgs/s, bytes/s, per-protocol counts, duplicates dropped and errors.
 
 ### 3. Application layer protocols
-- Protocol A (custom): TODO, see `docs/protocol-spec.md`.
+- Protocol A sends one versioned JSON frame per WebSocket text message. The five frame types are `hello`, `msg`, `history`, `ack`, and `error`. See `docs/protocol-spec.md` for examples.
 - Protocol B (HTTP + Server-Sent Events): TODO.
-- How we avoid message loss and duplication: TODO.
+- Protocol A replays visible history after the last received server sequence. The browser queues offline sends and retries with the original message ID until the server ACKs. The hub stores an ID once and ACKs a repeated send without delivering it again.
 
 ### 4. Additional features
 - Feature 1: TODO.
@@ -65,7 +65,7 @@ Fill each section with bullet points only, near the deadline.
 ### 5. Performance evaluation
 | Metric | Setup | Result |
 |---|---|---|
-| Latency | TODO | TODO |
+| Latency | 100 Protocol A messages, laptop loopback | 0.83 ms mean, 0.83 ms median, 1.89 ms worst. Phone Wi-Fi runs pending. See `docs/results.md`. |
 | Protocol A vs B | TODO | TODO |
 | Feature comparison | TODO | TODO |
 
@@ -73,6 +73,6 @@ Fill each section with bullet points only, near the deadline.
 | Member | Responsibility |
 |---|---|
 | A (Youssef) | Server, transport, metrics, group chat |
-| B | Protocol A and reliability |
+| B (Yassin Darwish) | Protocol A and reliability |
 | C | Protocol B (HTTP + SSE) |
 | D | UI, accounts, database |
