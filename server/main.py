@@ -82,6 +82,9 @@ async def chat(ws: WebSocket):
                 await send(ws, {"type": "ack", "id": f["id"], "seq": seq})
     except WebSocketDisconnect:
         pass
+    except Exception as e:  # anything unexpected only closes THIS client
+        metrics.m["errors"] += 1
+        print(f"[!] {user or 'unnamed'}: {e!r}")
     finally:
         # Graceful close: remove only this device; everyone else keeps going.
         metrics.m["active_connections"] -= 1
