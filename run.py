@@ -24,5 +24,9 @@ if __name__ == "__main__":
     # 0.0.0.0 = listen on every network interface, so phones on the Wi-Fi can reach us.
     # Every 20 s the server pings each WebSocket; a phone that does not answer within
     # 20 s (screen locked, Wi-Fi lost) is closed, and main.py's finally-block cleans it up.
+    # timeout_graceful_shutdown: on Ctrl+C, wait at most 2 s for open connections.
+    # Without it the server never stops while a phone holds an SSE stream open
+    # (Protocol B), because that HTTP response is designed never to end.
     uvicorn.run("server.main:app", host="0.0.0.0", port=PORT,
-                ws_ping_interval=20, ws_ping_timeout=20)
+                ws_ping_interval=20, ws_ping_timeout=20,
+                timeout_graceful_shutdown=2)
