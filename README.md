@@ -16,13 +16,14 @@ python scripts/fake_clients.py 10  # test: 10 fake clients, checks everyone rece
 
 Live server dashboard: `http://localhost:3000/dashboard.html` (raw JSON at `/metrics`)
 Scalability metric: `python scripts/fake_clients.py --scale --save`
+Database off vs on metric: `python scripts/compare_db.py` (or run server with `USE_DB=0 python run.py`)
 
 ## Folder structure
 
 | Path | What it is | Owner |
 |---|---|---|
 | `run.py` | starts the server, prints the LAN address | Member A |
-| `server/main.py` | FastAPI app: WebSocket endpoint, group API | Member A |
+| `server/main.py` | FastAPI app: WebSocket endpoint, group & account APIs | Member A, D |
 | `server/hub.py` | who is online, delivery to every receiver on any protocol | Member A |
 | `server/store_memory.py` | temporary in-memory store (same functions as `db.py`) | Member A |
 | `server/metrics.py` | live statistics (connections, rates, bytes) | Member A |
@@ -31,14 +32,14 @@ Scalability metric: `python scripts/fake_clients.py --scale --save`
 | `server/protocols/http_sse.py` | Protocol B: HTTP POST to send + Server-Sent Events to receive | Member C |
 | `client/sse.js` | browser side of Protocol B | Member C |
 | `scripts/test_sse.py`, `scripts/compare_protocols.py` | Protocol B tests and the A vs B benchmark | Member C |
-| `server/db.py` | accounts + message storage in SQLite (to do) | Member D |
+| `server/db.py` | accounts (PBKDF2) + message & group storage in SQLite | Member D |
+| `scripts/test_db_accounts.py`, `scripts/compare_db.py` | account/SQLite tests and the `USE_DB=0/1` benchmark | Member D |
 | `client/` | phone web app (HTML/CSS/JS) | Member D (UI), B and C (protocol code) |
+| `docs/design.pdf` | exported ≤ 3-page design document | Member D |
 | `scripts/` | test and measurement scripts | everyone |
 | `docs/` | protocol specs and measurement results | everyone |
 
-## Design document (this README is printed as the 3-page PDF)
-
-Fill each section with bullet points only, near the deadline.
+## Design document
 
 ### 1. Network and link layer
 - Laptop (server) and all phones join one Wi-Fi network (a phone hotspot if the venue Wi-Fi blocks device-to-device traffic).
@@ -65,15 +66,19 @@ Fill each section with bullet points only, near the deadline.
 - Protocol A replays visible history after the last received server sequence. The browser queues offline sends and retries with the original message ID until the server ACKs. The hub stores an ID once and ACKs a repeated send without delivering it again.
 
 ### 4. Additional features
-- Feature 1: TODO.
-- Feature 2: TODO.
+- **Feature 1 — Accounts and SQLite persistence** (`server/db.py`, `POST /api/register`, `POST /api/login`):
+  - Passwords are salted with 16 random bytes (`os.urandom(16)`) and hashed using `PBKDF2-HMAC-SHA256` (100,000 rounds); login issues a random session token (`secrets.token_hex(16)`) stored in `sessions` and `localStorage`.
+  - Messages are persisted in SQLite (WAL mode) with `seq INTEGER PRIMARY KEY AUTOINCREMENT` and `id TEXT UNIQUE`; duplicate retries raise `IntegrityError` and return `None`. New devices send `last_seq = 0` with their token to load full visible history via `messages_after(0, user)`. `USE_DB=0` switches `hub.py` to `store_memory.py`.
+- **Feature 2 — Group chat and mobile multi-chat UI** (`POST /api/groups`, `client/`):
+  - Groups (`POST /api/groups`) are stored in `groups` and `group_members`; `hub.deliver()` and `messages_after()` restrict `group:<name>` messages to members only.
+  - Two-screen phone UI (`>= 44 px` tap targets): a Chat List (Public Room, Groups with `+ New Group` form, and per-user Direct Messages with online dots and unread badges) and distinct Conversation logs with live `WS / HTTP` switching and `✓ Delivered` marks.
 
 ### 5. Performance evaluation
 | Metric | Setup | Result |
 |---|---|---|
 | Latency | 100 Protocol A messages, laptop loopback | 0.83 ms mean, 0.83 ms median, 1.89 ms worst. Phone Wi-Fi runs pending. See `docs/results.md`. |
 | Protocol A vs B | 100 private messages, one at a time, sender to receiver, laptop loopback (`scripts/compare_protocols.py`, 3 runs) | WebSocket 0.23–0.29 ms avg vs HTTP/SSE 0.88–1.12 ms avg. Bytes for 100 messages: 42.1 KB vs 64.1 KB, of which 25.8 KB is HTTP headers. See `docs/results.md`. |
-| Feature comparison | TODO | TODO |
+| Feature comparison (`USE_DB=0` vs `1`) | 1,000 stored messages, live delivery + full history load on a new device (`scripts/compare_db.py`, 3 runs) | Delivery delay: 0.12–0.13 ms avg (in-memory) vs 0.15–0.17 ms avg (SQLite WAL). Loading 1,000-msg history: 2.34–2.37 ms vs 3.28–3.32 ms (184 KB DB, survives restarts). See `docs/results.md`. |
 
 ### 6. Team
 | Member | Responsibility |
