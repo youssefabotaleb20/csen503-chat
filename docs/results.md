@@ -65,3 +65,35 @@ What the numbers show:
 
 Repeat: `python run.py` in one terminal, then `cd scripts && python
 compare_protocols.py`. Phone runs on the demo Wi-Fi are still to do.
+
+## Member D · Database off (`USE_DB=0`) vs Database on (`USE_DB=1`)
+
+`scripts/compare_db.py` launches the server once with `USE_DB=0`
+(`server/store_memory.py`, in-memory Python list) and once with `USE_DB=1`
+(`server/db.py`, SQLite in WAL mode). In each mode, a sender transmits 1,000
+messages one at a time while a connected receiver records live delivery delay,
+and then a fresh client connects (`last_seq = 0`) 20 times to measure full
+1,000-message history load time (`messages_after(0, user)`). Run on 2026-12-09,
+three times.
+
+| Metric | In-memory (`USE_DB=0`) | SQLite (`USE_DB=1`) |
+|---|---:|---:|
+| Stored messages verified | 1,000/1,000 | 1,000/1,000 |
+| Delivery delay mean (ms), 3 runs | 0.12 / 0.13 / 0.13 | 0.17 / 0.17 / 0.15 |
+| Delivery delay median (ms), run 2 | 0.12 | 0.14 |
+| Delivery delay 95th percentile (ms), run 2 | 0.18 | 0.23 |
+| 1,000-msg history load mean (ms), 3 runs | 2.34 / 2.35 / 2.37 | 3.32 / 3.28 / 3.29 |
+| 1,000-msg history load median (ms), run 2 | 2.32 | 3.23 |
+| 1,000-msg history load worst (ms), run 2 | 2.58 | 3.58 |
+| Disk footprint (1,000 messages) | 0 KB (RAM only) | 184.0 KB |
+| Survives server restart | No | Yes |
+
+What the numbers show:
+- SQLite in WAL mode adds only ~0.04 ms to single-message delivery (0.17 ms vs
+  0.13 ms), well under Wi-Fi jitter.
+- Loading all 1,000 stored messages onto a newly signed-in device takes ~3.3 ms
+  from SQLite vs ~2.35 ms from RAM (+0.95 ms), while keeping accounts, groups,
+  sequence numbers, and `UNIQUE id` deduplication durable across server
+  restarts.
+
+Repeat: `python scripts/compare_db.py`.

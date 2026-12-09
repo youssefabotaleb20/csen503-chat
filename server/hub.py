@@ -11,11 +11,18 @@ protocol a device uses: a WebSocket client registers a function that
 writes to its socket, an SSE client registers one that puts the message
 in its stream queue. That is how a message sent over A reaches phones on B.
 """
+import os
 from collections import defaultdict
 from typing import Awaitable, Callable
 
 from . import metrics
-from . import store_memory as db   # swap to `from . import db` when Member D's db.py is merged
+
+# USE_DB=1 (default): SQLite database + accounts. USE_DB=0: in-memory list.
+USE_DB = os.getenv("USE_DB", "1") != "0"
+if USE_DB:
+    from . import db
+else:
+    from . import store_memory as db
 
 SendFn = Callable[[dict], Awaitable[None]]
 
