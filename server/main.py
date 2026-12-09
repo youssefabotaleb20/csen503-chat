@@ -6,7 +6,7 @@ Layers (for the report and the oral defense):
   - Network/link: laptop and phones on the same Wi-Fi; we bind 0.0.0.0 so
     the server is reachable on the laptop's LAN IP (printed at startup).
   - Transport: TCP, via HTTP (the page) and WebSocket (/ws, a long-lived TCP connection).
-  - Application: Protocol A in protocols/custom.py. Protocol B is still TODO.
+  - Application: Protocol A in protocols/custom.py and Protocol B in protocols/http_sse.py.
 
 All delivery goes through hub.py, so this file only translates between
 WebSocket frames and the hub.
@@ -47,6 +47,55 @@ async def send(ws: WebSocket, frame: dict) -> None:
 @app.get("/metrics")
 def get_metrics():
     return {**metrics.snapshot(), "online_users": hub.online_users(), "devices": hub.device_count()}
+
+
+class Credentials(BaseModel):
+    name: str
+    password: str
+
+
+def _clean_username(raw: str) -> str:
+    name = raw.strip()
+    if not name or len(name) > 20 or ":" in name or name == "all":
+        raise HTTPException(400, "Username must be 1-20 characters, not 'all', and contain no ':'.")
+    return name
+
+
+@app.post("/api/register")
+def register_account(creds: Credentials):
+    """Feature 1 (accounts): create a user with a salted PBKDF2 hash and sign them in."""
+    name = _clean_username(creds.name)
+    if not creds.password:
+        raise HTTPException(400, "Password cannot be empty.")
+    if not hasattr(db, "create_user"):
+        return {"name": name, "token": None}
+    try:
+        created = db.create_user(name, creds.password)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not created:
+        raise HTTPException(409, "Username already exists.")
+    return {"name": name, "token": db.login(name, creds.password)}
+
+
+@app.post("/api/login")
+def login_account(creds: Credentials):
+    """Feature 1 (accounts): verify password and return a random 16-byte hex session token."""
+    name = _clean_username(creds.name)
+    if not hasattr(db, "login"):
+        return {"name": name, "token": None}
+    token = db.login(name, creds.password)
+    if not token:
+        raise HTTPException(401, "Invalid username or password.")
+    return {"name": name, "token": token}
+
+
+@app.get("/api/users")
+def list_users():
+    """Known and online users so the phone UI can render one chat entry per user."""
+    registered = db.list_users() if hasattr(db, "list_users") else []
+    online = hub.online_users()
+    return {"users": sorted(set(registered) | set(online)), "online": online}
 
 
 class NewGroup(BaseModel):

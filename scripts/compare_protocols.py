@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import websockets
 
-from test_sse import SSEClient
+from test_sse import SSEClient, get_token
 
 
 HOST = "127.0.0.1"
@@ -118,11 +118,12 @@ async def receive_ws(socket, kind, message_id=None):
 
 
 async def identify_ws(socket, username):
-
+    token = get_token(username)
+    auth = {"token": token} if token else {"from": username}
     hello = {
         "v": 1,
         "type": "hello",
-        "from": username,
+        **auth,
         "last_seq": 0,
     }
 
@@ -277,6 +278,8 @@ def benchmark_http_sse():
 
     sender_name = f"ht-s-{RUN_ID}"
     receiver_name = f"ht-r-{RUN_ID}"
+    sender_token = get_token(sender_name)
+    sender_auth = {"token": sender_token} if sender_token else {"from": sender_name}
 
     latencies = []
 
@@ -300,7 +303,7 @@ def benchmark_http_sse():
             message_id = str(uuid4())
             payload = {
                 "id": message_id,
-                "from": sender_name,
+                **sender_auth,
                 "to": receiver_name,
                 "body": MESSAGE_BODY,
             }
@@ -331,7 +334,7 @@ def benchmark_http_sse():
 
             payload = {
                 "id": message_id,
-                "from": sender_name,
+                **sender_auth,
                 "to": receiver_name,
                 "body": MESSAGE_BODY,
             }

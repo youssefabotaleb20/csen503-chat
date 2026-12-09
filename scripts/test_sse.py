@@ -18,6 +18,33 @@ SENDER = f"sender-{RUN_ID}"
 RECEIVER = f"receiver-{RUN_ID}"
 OBSERVER = f"observer-{RUN_ID}"
 
+_TOKENS: dict[str, str | None] = {}
+
+
+def get_token(username: str) -> str | None:
+    """Register or sign in `username` when accounts are active; None when USE_DB=0."""
+    if username in _TOKENS:
+        return _TOKENS[username]
+    body = json.dumps({"name": username, "password": "test-password"}).encode("utf-8")
+    for path in ("/api/register", "/api/login"):
+        req = urllib.request.Request(
+            BASE_URL + path,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                tok = json.loads(resp.read()).get("token")
+                _TOKENS[username] = tok
+                return tok
+        except urllib.error.HTTPError as err:
+            if err.code == 409:
+                continue
+            raise
+    _TOKENS[username] = None
+    return None
+
 
 def post_message(data):
     """Send a JSON message and return the HTTP response."""
@@ -41,10 +68,11 @@ def post_message(data):
 
 def make_message(body, to="all"):
     """Create a message with a unique ID."""
-
+    token = get_token(SENDER)
+    auth = {"token": token} if token else {"from": SENDER}
     return {
         "id": str(uuid4()),
-        "from": SENDER,
+        **auth,
         "to": to,
         "body": body,
     }
@@ -57,7 +85,9 @@ class SSEClient:
         self.events = queue.Queue()
         self.stop = threading.Event()
 
-        url = BASE_URL + f"/api/stream?user={username}"
+        token = get_token(username)
+        query = f"token={token}" if token else f"user={username}"
+        url = BASE_URL + f"/api/stream?{query}"
 
         request = urllib.request.Request(
             url,

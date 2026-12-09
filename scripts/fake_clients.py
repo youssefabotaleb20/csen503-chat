@@ -21,6 +21,7 @@ import json
 import statistics
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -34,12 +35,34 @@ def now_ms() -> float:
     return time.time() * 1000
 
 
+def get_token(name: str) -> str | None:
+    """Register or log in `name` when accounts are active; returns None if USE_DB=0."""
+    body = json.dumps({"name": name, "password": "bot-password"}).encode()
+    headers = {"Content-Type": "application/json"}
+    for path in ("/api/register", "/api/login"):
+        req = urllib.request.Request(f"http://{HOST}{path}", body, headers)
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return json.loads(resp.read()).get("token")
+        except urllib.error.HTTPError as err:
+            if err.code == 409:
+                continue
+            raise
+    return None
+
+
+def hello_frame(name: str, token: str | None) -> str:
+    auth = {"token": token} if token else {"from": name}
+    return json.dumps({"v": 1, "type": "hello", **auth})
+
+
 # ---------- 1) correctness test ----------
 
-async def client(i: int, ready: asyncio.Barrier, received: list[int]) -> None:
+async def client(i: int, token: str | None, ready: asyncio.Barrier, received: list[int]) -> None:
     async with websockets.connect(URL) as ws:
-        await ws.send(json.dumps({"v": 1, "type": "hello", "from": f"bot{i}"}))
-        await ws.recv()     # the server's "history" reply means we are registered
+        await ws.send(hello_frame(f"bot{i}", token))
+        reply = json.loads(await ws.recv())  # server's "history" reply means we are registered
+        assert reply.get("type") == "history", f"Handshake failed: {reply}"
         await ready.wait()  # wait until all bots are connected
         await ws.send(json.dumps({"v": 1, "type": "msg", "id": f"bot{i}-{time.time()}",
                                   "to": "all", "ts": int(now_ms()), "body": f"hi from bot{i}"}))
@@ -53,9 +76,10 @@ async def client(i: int, ready: asyncio.Barrier, received: list[int]) -> None:
 
 
 async def correctness(n: int) -> int:
+    tokens = [get_token(f"bot{i}") for i in range(n)]
     received = [0] * n
     ready = asyncio.Barrier(n)
-    await asyncio.gather(*(client(i, ready, received) for i in range(n)))
+    await asyncio.gather(*(client(i, tokens[i], ready, received) for i in range(n)))
     print("messages received per client:", received, f"(expected {n - 1} each)")
     return 0 if all(r == n - 1 for r in received) else 1
 
@@ -64,14 +88,16 @@ async def correctness(n: int) -> int:
 
 async def measure(n: int, to: str, names: list[str], count: int = 20) -> list[float]:
     """names[0] sends `count` messages to `to`; returns every receiver's delay in ms."""
+    tokens = {name: get_token(name) for name in names}
     delays: list[float] = []
     ready = asyncio.Barrier(n)
     done = asyncio.Event()
 
     async def run(name: str) -> None:
         async with websockets.connect(URL, max_queue=None) as ws:
-            await ws.send(json.dumps({"v": 1, "type": "hello", "from": name}))
-            await ws.recv()
+            await ws.send(hello_frame(name, tokens[name]))
+            reply = json.loads(await ws.recv())
+            assert reply.get("type") == "history", f"Handshake failed: {reply}"
             await ready.wait()
             if name == names[0]:
                 for k in range(count):
