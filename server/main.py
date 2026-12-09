@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from . import hub, metrics
 from .hub import db
 from .protocols import custom as proto
+from .protocols import http_sse
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -32,6 +33,7 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="CSEN503 Chat", lifespan=lifespan)
+app.include_router(http_sse.router)
 
 
 async def send(ws: WebSocket, frame: dict) -> None:
