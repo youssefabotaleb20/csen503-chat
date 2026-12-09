@@ -28,7 +28,9 @@ Scalability metric: `python scripts/fake_clients.py --scale --save`
 | `server/metrics.py` | live statistics (connections, rates, bytes) | Member A |
 | `client/dashboard.html` | live server dashboard | Member A |
 | `server/protocols/custom.py` | Protocol A: our custom JSON protocol over WebSocket | Member B |
-| `server/protocols/http_sse.py` | Protocol B: HTTP POST to send + Server-Sent Events to receive (to do) | Member C |
+| `server/protocols/http_sse.py` | Protocol B: HTTP POST to send + Server-Sent Events to receive | Member C |
+| `client/sse.js` | browser side of Protocol B | Member C |
+| `scripts/test_sse.py`, `scripts/compare_protocols.py` | Protocol B tests and the A vs B benchmark | Member C |
 | `server/db.py` | accounts + message storage in SQLite (to do) | Member D |
 | `client/` | phone web app (HTML/CSS/JS) | Member D (UI), B and C (protocol code) |
 | `scripts/` | test and measurement scripts | everyone |
@@ -55,7 +57,11 @@ Fill each section with bullet points only, near the deadline.
 
 ### 3. Application layer protocols
 - Protocol A sends one versioned JSON frame per WebSocket text message. The five frame types are `hello`, `msg`, `history`, `ack`, and `error`. See `docs/protocol-spec.md` for examples.
-- Protocol B (HTTP + Server-Sent Events): TODO.
+- Protocol B sends with an HTTP `POST /api/messages` (JSON body `id`, `to`, `body`, plus `token` or `from`) and returns `{"ack": id, "seq": n}`. The ACK has `seq: null` for a duplicate.
+- Protocol B receives over `GET /api/stream`, a Server-Sent Events response that stays open. Each message is one event, `id: <seq>` plus `data: <message JSON>`. The `session` event carries the `store_id`, and `ready` marks the end of catch-up.
+- Catch-up on Protocol B: the browser's `EventSource` reconnects by itself and sends the last event id in the `Last-Event-ID` header, so the server replays only `messages_after(that seq)`. A changed `store_id` (server restarted with an empty store) resets the cursor to 0.
+- The stream sends a `: ping` comment every 15 s so idle connections aren't dropped by phones or routers.
+- Both protocols call the same `hub.deliver()`, so a message sent over A reaches phones on B and the other way round. A WS/HTTP selector in the phone header switches protocol live.
 - Protocol A replays visible history after the last received server sequence. The browser queues offline sends and retries with the original message ID until the server ACKs. The hub stores an ID once and ACKs a repeated send without delivering it again.
 
 ### 4. Additional features
@@ -66,7 +72,7 @@ Fill each section with bullet points only, near the deadline.
 | Metric | Setup | Result |
 |---|---|---|
 | Latency | 100 Protocol A messages, laptop loopback | 0.83 ms mean, 0.83 ms median, 1.89 ms worst. Phone Wi-Fi runs pending. See `docs/results.md`. |
-| Protocol A vs B | TODO | TODO |
+| Protocol A vs B | 100 private messages, one at a time, sender to receiver, laptop loopback (`scripts/compare_protocols.py`, 3 runs) | WebSocket 0.23–0.29 ms avg vs HTTP/SSE 0.88–1.12 ms avg. Bytes for 100 messages: 42.1 KB vs 64.1 KB, of which 25.8 KB is HTTP headers. See `docs/results.md`. |
 | Feature comparison | TODO | TODO |
 
 ### 6. Team
@@ -74,5 +80,5 @@ Fill each section with bullet points only, near the deadline.
 |---|---|
 | A (Youssef) | Server, transport, metrics, group chat |
 | B (Yassin Darwish) | Protocol A and reliability |
-| C | Protocol B (HTTP + SSE) |
+| C (alymaherib) | Protocol B (HTTP + SSE) |
 | D | UI, accounts, database |
