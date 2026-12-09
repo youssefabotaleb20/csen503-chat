@@ -25,6 +25,18 @@ let ws;
 let ready = false;
 let authFailed = false;
 let reconnectTimer;
+const protocolSelect = document.getElementById('protocol');
+const sseTransport = new SSETransport();
+
+let activeProtocol =
+  sessionStorage.getItem('chat:protocol') === 'sse'
+    ? 'sse'
+    : 'ws';
+
+const httpInFlight = new Set();
+let httpQueueRunning = false;
+
+protocolSelect.value = activeProtocol;
 
 function readStorage(key, fallback) {
   try {
@@ -71,10 +83,116 @@ function remember(m) {
   show(m, queued ? queued.error || 'Pending' : m.from === me ? '✓ Delivered' : '');
 }
 
-function sendPending() {
-  if (!ready || ws.readyState !== WebSocket.OPEN) return;
+async function sendPending() {
+  if (!ready) return;
+
+  if (activeProtocol === 'sse') {
+    if (httpQueueRunning) return;
+
+    httpQueueRunning = true;
+
+    try {
+      const items = [...pending.values()].sort(
+        (a, b) => a.preview.ts - b.preview.ts
+      );
+
+      for (const item of items) {
+        if (!ready || activeProtocol !== 'sse') break;
+
+        if (item.error || !pending.has(item.frame.id)) {
+          continue;
+        }
+
+        await sendHTTP(item);
+
+        // If sending failed temporarily, retry this message
+        // before sending any later messages.
+        if (pending.has(item.frame.id) && !item.error) {
+          break;
+        }
+      }
+    } finally {
+      httpQueueRunning = false;
+    }
+
+    return;
+  }
+
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
   for (const { frame, error } of pending.values()) {
-    if (!error) ws.send(JSON.stringify(frame));
+    if (!error) {
+      ws.send(JSON.stringify(frame));
+    }
+  }
+}
+
+async function sendHTTP(item) {
+  const { frame, preview } = item;
+
+  if (httpInFlight.has(frame.id)) return;
+
+  httpInFlight.add(frame.id);
+
+  try {
+    const response = await sseTransport.send(
+      frame,
+      token,
+      me
+    );
+
+    if (response.ack !== frame.id) {
+      throw new Error('Invalid acknowledgement');
+    }
+
+    if (!pending.has(frame.id)) return;
+
+    pending.delete(frame.id);
+
+    localStorage.removeItem(
+      pendingPrefix + frame.id
+    );
+
+    show(
+      messages.get(frame.id) || preview,
+      '✓ Delivered'
+    );
+
+  } catch (error) {
+    if (!pending.has(frame.id)) return;
+
+    if (error.status === 401) {
+      authFailed = true;
+      ready = false;
+
+      sseTransport.close();
+
+      setStatus('Sign in required');
+
+    } else if (
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.status !== 429
+    ) {
+      item.error = error.message;
+
+      saveStorage(
+        pendingPrefix + frame.id,
+        item
+      );
+
+      show(preview, item.error);
+
+    } else {
+      console.warn(
+        'HTTP send failed; will retry.',
+        error
+      );
+    }
+
+  } finally {
+    httpInFlight.delete(frame.id);
   }
 }
 
@@ -83,8 +201,77 @@ function setStatus(text, online = false) {
   statusEl.className = online ? 'on' : 'off';
 }
 
+function connectSSE() {
+  if (authFailed || sseTransport.source) return;
+
+  setStatus('Connecting');
+
+  sseTransport.connect({
+    token: token,
+    username: me,
+    lastSeq: lastSeq,
+    storeId: storeId,
+
+    onSession: (session) => {
+      if (storeId !== session.store_id) {
+        storeId = session.store_id;
+
+        lastSeq = 0;
+
+        messages.clear();
+        rows.clear();
+        log.replaceChildren();
+
+        for (const item of pending.values()) {
+          show(
+            item.preview,
+            item.error || 'Pending'
+          );
+        }
+
+        saveHistory();
+
+        // Reopen with the current storage generation.
+        sseTransport.close();
+        connectSSE();
+      }
+    },
+
+    onMessage: (message) => {
+      remember(message);
+      saveHistory();
+    },
+
+    onReady: () => {
+      ready = true;
+
+      setStatus('Online', true);
+
+      sendPending();
+    },
+
+    onError: (closed) => {
+      ready = false;
+
+      setStatus('Offline');
+
+      if (closed) {
+        sseTransport.close();
+        setStatus('Connection failed');
+      }
+    }
+  });
+}
+
 function connect() {
-  if (authFailed || (ws && ws.readyState < WebSocket.CLOSING)) return;
+  if (authFailed) return;
+
+  if (activeProtocol === 'sse') {
+    connectSSE();
+    return;
+  }
+
+  if (ws && ws.readyState < WebSocket.CLOSING) return;
   clearTimeout(reconnectTimer);
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const socket = new WebSocket(`${protocol}//${location.host}/ws`);
@@ -150,13 +337,33 @@ function connect() {
 }
 
 function sendMessage(to, body) {
-  const id = crypto.randomUUID?.() || `${me}-${Date.now()}-${Math.random()}`;
-  const frame = { v: 1, type: 'msg', id, to, body };
-  const item = { frame, preview: { ...frame, from: me, ts: Date.now() } };
+  const id = crypto.randomUUID?.() ||
+    `${me}-${Date.now()}-${Math.random()}`;
+
+  const frame = {
+    v: 1,
+    type: 'msg',
+    id,
+    to,
+    body
+  };
+
+  const item = {
+    frame,
+    preview: {
+      ...frame,
+      from: me,
+      ts: Date.now()
+    }
+  };
+
   pending.set(id, item);
+
   saveStorage(pendingPrefix + id, item);
+
   show(item.preview, 'Pending');
-  if (ready && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+
+  sendPending();
 }
 
 document.getElementById('composer').onsubmit = (event) => {
@@ -180,11 +387,61 @@ for (const key of Object.keys(localStorage)) {
   show(messages.get(item.frame.id) || item.preview, item.error || 'Pending');
 }
 
-window.addEventListener('online', connect);
-window.addEventListener('offline', () => {
+function disconnectTransport() {
   ready = false;
-  setStatus('Offline');
-  ws?.close();
+
+  clearTimeout(reconnectTimer);
+
+  if (ws) {
+    const oldSocket = ws;
+
+    ws = null;
+
+    oldSocket.close();
+  }
+
+  sseTransport.close();
+}
+
+
+protocolSelect.addEventListener('change', () => {
+  const selected = protocolSelect.value;
+
+  if (selected === activeProtocol) return;
+
+  disconnectTransport();
+
+  activeProtocol = selected;
+
+  sessionStorage.setItem(
+    'chat:protocol',
+    activeProtocol
+  );
+
+  authFailed = false;
+
+  setStatus('Connecting');
+
+  connect();
 });
+
+
+window.addEventListener('online', connect);
+
+window.addEventListener('offline', () => {
+  disconnectTransport();
+
+  setStatus('Offline');
+});
+
+window.addEventListener('pagehide', () => {
+  disconnectTransport();
+});
+
+window.addEventListener('pageshow', () => {
+  connect();
+});
+
 setInterval(sendPending, 2000);
+
 connect();
