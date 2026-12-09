@@ -15,7 +15,7 @@ from collections import defaultdict
 from typing import Awaitable, Callable
 
 from . import metrics
-from . import store_memory as db   # swap to `from . import db` when Member D's db.py is merged
+from . import db
 
 SendFn = Callable[[dict], Awaitable[None]]
 
