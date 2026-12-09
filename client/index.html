@@ -7,21 +7,76 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-<header>
-  <strong>CSEN503 Chat</strong>
-  <select id="protocol" aria-label="Chat protocol">
-    <option value="ws">WS</option>
-    <option value="sse">HTTP</option>
-  </select>
-  <span id="status" class="off">offline</span>
-</header>
-  <!-- TODO (UI owner): a list of conversations (public room + one per user) so each chat log is separate. -->
-  <main id="log"></main>
-  <form id="composer">
-    <input id="to" placeholder="to (all)" value="all" />
-    <input id="text" placeholder="Message" autocomplete="off" />
-    <button>Send</button>
-  </form>
+  <header id="topbar">
+    <div class="brand">
+      <strong>CSEN503 Chat</strong>
+      <small id="me-badge"></small>
+    </div>
+    <div class="controls">
+      <select id="protocol" aria-label="Chat protocol">
+        <option value="ws">WS</option>
+        <option value="sse">HTTP</option>
+      </select>
+      <span id="status" class="off">Offline</span>
+      <button id="logout-btn" type="button" hidden>Log out</button>
+    </div>
+  </header>
+
+  <!-- Screen 1: Login / Register -->
+  <section id="auth-screen">
+    <form id="auth-form" class="auth-card">
+      <h2>Welcome</h2>
+      <p>Sign in or create an account to sync your chat history across devices.</p>
+      <label for="auth-name">Username</label>
+      <input id="auth-name" placeholder="e.g. sara" maxlength="20" autocomplete="username" required />
+      <label for="auth-pass">Password</label>
+      <input id="auth-pass" type="password" placeholder="Password" autocomplete="current-password" required />
+      <p id="auth-error" class="error-msg" hidden></p>
+      <div class="auth-actions">
+        <button type="submit" class="primary">Log In</button>
+        <button type="button" id="register-btn" class="secondary">Register</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Screen 2: Chat List (Public + Groups + Direct Messages) -->
+  <section id="list-screen" hidden>
+    <div class="list-toolbar">
+      <h2>Chats</h2>
+      <button id="toggle-group-btn" type="button" class="secondary">+ New Group</button>
+    </div>
+
+    <form id="group-form" class="group-card" hidden>
+      <h3>Create Group</h3>
+      <input id="group-name" placeholder="Group name (e.g. study)" maxlength="25" required />
+      <div id="group-chips" class="chips"></div>
+      <input id="group-extra" placeholder="Extra usernames (comma-separated)" />
+      <p id="group-error" class="error-msg" hidden></p>
+      <div class="group-actions">
+        <button type="submit" class="primary">Create</button>
+        <button type="button" id="cancel-group-btn" class="secondary">Cancel</button>
+      </div>
+    </form>
+
+    <div id="chat-list" role="list"></div>
+  </section>
+
+  <!-- Screen 3: Single Conversation Log -->
+  <section id="chat-screen" hidden>
+    <div class="chat-bar">
+      <button id="back-btn" type="button">← Chats</button>
+      <div class="chat-heading">
+        <strong id="chat-title">Public Room</strong>
+        <small id="chat-sub">Everyone</small>
+      </div>
+    </div>
+    <main id="log"></main>
+    <form id="composer">
+      <input id="text" placeholder="Write a message..." autocomplete="off" maxlength="1000" />
+      <button type="submit" id="send-btn" class="primary">Send</button>
+    </form>
+  </section>
+
   <script src="sse.js"></script>
   <script src="app.js"></script>
 </body>
