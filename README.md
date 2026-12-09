@@ -81,4 +81,4 @@ Fill each section with bullet points only, near the deadline.
 | A (Youssef) | Server, transport, metrics, group chat |
 | B (Yassin Darwish) | Protocol A and reliability |
 | C (alymaherib) | Protocol B (HTTP + SSE) |
-| D | UI, accounts, database |
+| D (abdullahelsaftawy) | UI, accounts, database |
