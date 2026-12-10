@@ -35,7 +35,7 @@ body {
 .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 /* Minimum 44x44 px touch targets across the entire mobile UI */
-button, input, select {
+button, input, select, textarea {
   min-height: 44px;
   min-width: 44px;
   font-size: 16px; /* >=16px prevents iOS Safari zoom on focus */
@@ -109,14 +109,14 @@ button.secondary { background: #e3eaf4; color: #1f3a5f; }
 .auth-card h2 { margin: 0; color: #1f3a5f; }
 .auth-card p { margin: 0 0 4px; color: #5b6475; font-size: 14px; line-height: 1.4; }
 .auth-card label { font-size: 13px; font-weight: 600; color: #334155; }
-.auth-card input, .group-card input, #composer input {
+.auth-card input, .group-card input, #composer textarea {
   width: 100%;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid #cbd5e1;
   background: #f8fafc;
 }
-.auth-card input:focus, .group-card input:focus, #composer input:focus {
+.auth-card input:focus, .group-card input:focus, #composer textarea:focus {
   outline: 2px solid #1f3a5f;
   background: #fff;
 }
@@ -307,7 +307,7 @@ button.secondary { background: #e3eaf4; color: #1f3a5f; }
   border-radius: 14px 14px 4px 14px;
   background: #d7e7ff;
 }
-.msg span { display: block; font-size: 15px; line-height: 1.38; margin: 2px 0; }
+.msg span { display: block; font-size: 15px; line-height: 1.38; margin: 2px 0; white-space: pre-wrap; }
 .msg small { display: block; color: #526075; font-size: 11px; }
 .msg small:last-child { text-align: right; font-weight: 600; color: #1f5f3b; }
 .msg small:empty { display: none; }
@@ -321,4 +321,5 @@ button.secondary { background: #e3eaf4; color: #1f3a5f; }
   background: #fff;
   border-top: 1px solid #dde3ec;
 }
-#text { flex: 1; min-width: 0; }
+#text { flex: 1; min-width: 0; min-height: 44px; resize: vertical; max-height: 30dvh; }
+#send-btn { align-self: flex-end; }
