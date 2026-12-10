@@ -71,9 +71,18 @@ async def run_tests() -> None:
 
     # 3. Group creation stored in SQLite
     group_name = f"team-{TAG}"
-    code, grp = api_post("/api/groups", {"name": group_name, "members": [alice, bob]})
+    code, grp = api_post("/api/groups", {"name": group_name, "members": [alice, bob], "token": token_alice})
     assert code == 200 and grp["to"] == f"group:{group_name}"
     print("[PASS] Group persisted via POST /api/groups")
+
+    # 3b. Group endpoints need a valid token, and outsiders cannot take a group over
+    code, _ = api_post("/api/groups", {"name": group_name, "members": [eve]})
+    assert code == 401, f"Expected 401 without token, got {code}"
+    code, _ = api_post("/api/groups", {"name": group_name, "members": [eve, bob], "token": token_eve})
+    assert code == 403, f"Expected 403 for non-member edit, got {code}"
+    code, mine = api_get(f"/api/groups?token={token_eve}")
+    assert group_name not in json.dumps(mine)
+    print("[PASS] Groups need a token; non-members cannot edit or list a group")
 
     # 4. Send public, private, and group messages + test UNIQUE id deduplication
     pub_id = f"pub-{TAG}"
@@ -123,6 +132,17 @@ async def run_tests() -> None:
         assert pub_id in ids_e
         assert dm_id not in ids_e and grp_id not in ids_e
     print("[PASS] Non-member cannot see private DM or group history")
+
+    # 6. Logout deletes the session server-side
+    code, out = api_post("/api/login", {"name": eve, "password": "pw-eve"})
+    tmp_token = out.get("token")
+    code, _ = api_post("/api/logout", {"token": tmp_token})
+    assert code == 200
+    async with websockets.connect(WS_URL) as ws_x:
+        await ws_x.send(json.dumps({"v": 1, "type": "hello", "token": tmp_token, "last_seq": 0}))
+        reply = json.loads(await ws_x.recv())
+        assert reply["type"] == "error", f"Old token still accepted: {reply}"
+    print("[PASS] Logout invalidates the token on the server")
 
     print("\n" + "=" * 45)
     print("ALL MEMBER D ACCOUNT & SQLITE TESTS PASSED")

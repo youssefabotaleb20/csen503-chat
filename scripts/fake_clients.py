@@ -120,8 +120,11 @@ async def measure(n: int, to: str, names: list[str], count: int = 20) -> list[fl
 
 
 def create_group(name: str, members: list[str]) -> None:
+    """Create a group as members[0] (token when accounts are on, plain name when USE_DB=0)."""
+    token = get_token(members[0])
+    body = {"name": name, "members": members, **({"token": token} if token else {"creator": members[0]})}
     req = urllib.request.Request(f"http://{HOST}/api/groups",
-                                 json.dumps({"name": name, "members": members}).encode(),
+                                 json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     urllib.request.urlopen(req).read()
 

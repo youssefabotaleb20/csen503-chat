@@ -98,30 +98,67 @@ def list_users():
     return {"users": sorted(set(registered) | set(online)), "online": online}
 
 
+def caller(token: str | None, user: str | None = None) -> str:
+    """Who is making this HTTP request.
+
+    With accounts on (USE_DB=1) the session token decides, so nobody can act
+    as someone else. With USE_DB=0 there are no accounts, so the plain
+    username is trusted, as everywhere else in that test mode."""
+    lookup = getattr(db, "user_from_token", None)
+    if lookup is not None:
+        name = lookup(token) if token else None
+        if not name:
+            raise HTTPException(401, "Sign in with a valid session.")
+        return name
+    if not user or not user.strip():
+        raise HTTPException(400, "user is required")
+    return user.strip()[:20]
+
+
 class NewGroup(BaseModel):
-    name: str            # e.g. "study"; messages to it use to = "group:study"
-    members: list[str]   # usernames; the creator should include themselves
+    name: str                   # e.g. "study"; messages to it use to = "group:study"
+    members: list[str]          # usernames; the creator is always added
+    token: str | None = None    # creator's session token (USE_DB=1)
+    creator: str | None = None  # creator's username (USE_DB=0 only)
 
 
 @app.post("/api/groups")
 def create_group(g: NewGroup):
     """Feature 2 (group chat): create a group. hub.deliver then fans out
-    every "group:<name>" message to these members only."""
-    members = sorted({m.strip() for m in g.members if m.strip()})
+    every "group:<name>" message to these members only.
+
+    Only a signed-in user can create a group, and they are always a member.
+    An existing group can only be changed by one of its current members, so
+    nobody can take over a group and read its history."""
+    me = caller(g.token, g.creator)
+    name = g.name.strip()
+    members = sorted({m.strip() for m in g.members if m.strip()} | {me})
     if len(members) < 2:
         raise HTTPException(400, "a group needs at least 2 members")
+    current = db.group_members(name)
+    if current and me not in current:
+        raise HTTPException(403, "only a member can change this group")
     try:
-        db.create_group(g.name.strip(), members)
+        db.create_group(name, members)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return {"name": g.name.strip(), "to": f"group:{g.name.strip()}", "members": members}
+    return {"name": name, "to": f"group:{name}", "members": members}
 
 
 @app.get("/api/groups")
-def list_groups(user: str):
-    """Groups `user` belongs to, with their members (for the chat list in the UI)."""
+def list_groups(token: str | None = None, user: str | None = None):
+    """The caller's own groups, with their members (for the chat list in the UI)."""
+    me = caller(token, user)
     return [{"name": n, "to": f"group:{n}", "members": sorted(db.group_members(n))}
-            for n in db.groups_of(user)]
+            for n in db.groups_of(me)]
+
+
+@app.post("/api/logout")
+def logout_account(body: dict):
+    """Feature 1 (accounts): delete the session so the token stops working."""
+    if hasattr(db, "logout") and isinstance(body.get("token"), str):
+        db.logout(body["token"])
+    return {"ok": True}
 
 
 @app.websocket("/ws")
