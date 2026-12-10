@@ -53,7 +53,7 @@ Database off vs on metric: `python scripts/compare_db.py` (or run server with `U
 - `server/hub.py` maps each username to a set of send functions, so one user can be online on several devices, and both protocols share one delivery path.
 - Bi-directional: each client sends frames up the socket, and the hub pushes frames down every receiver's socket.
 - Graceful close: on disconnect or any error, only that device is unregistered; every send is wrapped so one dead socket can't stop delivery to others.
-- Dead phones (locked screen, lost Wi-Fi): the server pings each socket every 20 s and closes it after 20 s without a reply.
+- Silent WebSockets: the server pings every 4 s and closes the connection after 4 s without a reply. The dashboard refreshes the connection count every second.
 - Monitoring: `/metrics` (JSON) and `/dashboard.html` (refreshes every second) show active connections, online users, msgs/s, bytes/s, per-protocol counts, duplicates dropped and errors.
 
 ### 3. Application layer protocols
