@@ -116,6 +116,15 @@ async function submitAuth(mode) {
 }
 
 function logout(reason = '') {
+  if (token) {
+    // Tell the server to delete this session; keepalive lets it finish after the page changes.
+    fetch('/api/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+      keepalive: true,
+    }).catch(() => {});
+  }
   disconnectTransport();
   clearInterval(directoryTimer);
   authFailed = true;
@@ -459,7 +468,7 @@ groupForm.addEventListener('submit', async (e) => {
     const resp = await fetch('/api/groups', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, members }),
+      body: JSON.stringify({ name, members, ...(token ? { token } : { creator: me }) }),
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
@@ -484,7 +493,7 @@ async function refreshDirectory() {
   try {
     const [uResp, gResp] = await Promise.all([
       fetch('/api/users'),
-      fetch(`/api/groups?user=${encodeURIComponent(me)}`),
+      fetch(`/api/groups?${new URLSearchParams(token ? { token } : { user: me })}`),
     ]);
     if (uResp.ok) {
       const uData = await uResp.json();

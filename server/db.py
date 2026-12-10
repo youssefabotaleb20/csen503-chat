@@ -192,6 +192,12 @@ def user_from_token(token: str | None) -> str | None:
     return row[0] if row else None
 
 
+def logout(token: str) -> None:
+    """Delete a session token so it can no longer be used (log out)."""
+    with _lock, _conn:
+        _conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
 def list_users() -> list[str]:
     """All registered usernames, sorted alphabetically (for the UI chat list)."""
     with _lock:

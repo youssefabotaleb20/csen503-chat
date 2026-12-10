@@ -53,6 +53,9 @@ getting the message, on one clock. Run on 2026-12-09, three times.
 | HTTP header bytes | 0 | 25,800 |
 | Estimated total bytes | 42,100 | 64,100 |
 
+Re-run on 2026-12-10 with accounts on (USE_DB=1): 41,904 vs 66,100 bytes. B grew
+by 2 KB because each HTTP send now carries the 32-character session token.
+
 What the numbers show:
 - B is about 4 times slower per message. Every send is a new HTTP request
   (request line, headers, response), while A reuses one open WebSocket and only
